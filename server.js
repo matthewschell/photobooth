@@ -1,113 +1,176 @@
+const express = require('express');
+const cors = require('cors');
+const { exec } = require('child_process');
+const fs = require('fs');
+const path = require('path');
 const chokidar = require('chokidar');
 const sharp = require('sharp');
-const path = require('path');
-const fs = require('fs');
-const express = require('express');
-const { Server } = require('socket.io');
-const { exec } = require('child_process');
 
-// Setup Express to serve the processed images to React
 const app = express();
-const PORT = 3001;
+const PORT = 3000;
 
-// Define Directories
+// Enable CORS so React (Port 3001) can talk to Node (Port 3000)
+app.use(cors());
+app.use(express.json());
+
+// --- CONFIGURATION ---
 const RAW_DIR = path.join(__dirname, 'raw_images');
 const PROCESSED_DIR = path.join(__dirname, 'processed_images');
-const ASSETS_DIR = path.join(__dirname, 'assets');
+const ASSETS_DIR = path.join(__dirname, 'photobooth-kiosk', 'public', 'assets');
 
-// Ensure directories exist
-[RAW_DIR, PROCESSED_DIR, ASSETS_DIR].forEach(dir => {
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+[RAW_DIR, PROCESSED_DIR].forEach(dir => {
+    if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+        console.log(`Created directory: ${dir}`);
+    }
 });
 
-// Serve the processed images statically so React can display them
-app.use('/images', express.static(PROCESSED_DIR));
+// --- YOUR RESTORED FRAME MATH ---
+const FRAME_MATH = {
+    'funeral-border': { width: 1800, height: 1200, hole: { w: 1800, h: 1200, x: 0, y: 0 } },
+    'gothic-chalkboard': { width: 1800, height: 1200, holes: [
+        { w: 480, h: 360, x: 180, y: 30 },    // Top hole
+        { w: 480, h: 360, x: 180, y: 420 },   // Middle hole
+        { w: 480, h: 360, x: 180, y: 807 }    // Bottom hole
+    ]},
+    'the-mourning-scrapbook': { width: 1200, height: 1800, hole: { w: 900, h: 1200, x: 150, y: 400 } },
+    'cemetery-entrance': { width: 1200, height: 1800, hole: { w: 900, h: 1200, x: 150, y: 450 } }
+};
 
-const server = app.listen(PORT, () => {
-    console.log(`Server running on http://localhost:${PORT}`);
-});
+// --- STATE MACHINE ---
+let activeSession = {
+    isActive: false,
+    layout: '',
+    totalShots: 0,
+    currentShot: 0,
+    capturedFiles: []
+};
 
-// Setup WebSockets to talk to the React Kiosk
-const io = new Server(server, {
-    cors: { origin: "*" } 
-});
+// --- THE HARDWARE TRIGGER ---
+app.post('/shoot', (req, res) => {
+    const { layout, shotNumber, totalShots } = req.body;
+    console.log(`\n📸 FLASH! Triggering OM-1 for shot ${shotNumber} of ${totalShots} (${layout})`);
 
-let activeBorder = 'funeral-border.png';
+    if (shotNumber === 1) {
+        activeSession = { isActive: true, layout, totalShots, currentShot: 1, capturedFiles: [] };
+    } else {
+        activeSession.currentShot = shotNumber;
+    }
 
-io.on('connection', (socket) => {
-    console.log('React Kiosk connected to the booth server.');
+    // PowerShell script to fire the physical camera
+    const psScript = `
+        Add-Type -AssemblyName VisualBasic
+        $app = Get-Process | Where-Object { $_.MainWindowTitle -match "OM Capture" }
+        if ($app) {
+            [Microsoft.VisualBasic.Interaction]::AppActivate($app.Id)
+            Start-Sleep -Milliseconds 100
+            [System.Windows.Forms.SendKeys]::SendWait("{ENTER}") 
+        } else {
+            Write-Host "OM Capture not running!"
+        }
+    `;
 
-    // Listen for Theme Selection
-    socket.on('set-border', (selectedBorder) => {
-        activeBorder = selectedBorder;
-        console.log(`Border updated for next photo: ${activeBorder}`);
+    exec(`powershell -Command "${psScript}"`, (error) => {
+        if (error) {
+            console.error(`❌ Error triggering camera: ${error.message}`);
+            return res.status(500).json({ success: false });
+        }
+        res.json({ success: true });
     });
-
-    // Listen for the "Print" command from React
-    socket.on('print-photo', (fileName) => {
-        const printPath = path.join(PROCESSED_DIR, fileName);
-        console.log(`Command received: Printing ${fileName}...`);
-        
-        const printCommand = `mspaint /pt "${printPath}"`;
-        exec(printCommand, (error) => {
-            if (error) {
-                console.error(`Printing failed. Error: ${error.message}`);
-                return;
-            }
-            console.log('Sent to Epson successfully.');
-        });
-    });
-
-    // Listen for the "Retake" command from React (Deletes the file to save hard drive space)
-    socket.on('delete-photo', (fileName) => {
-        const deletePath = path.join(PROCESSED_DIR, fileName);
-        console.log(`Command received: Trashing ${fileName}...`);
-        
-        fs.unlink(deletePath, (err) => {
-            if (err) console.error(`Could not delete file: ${err}`);
-            else console.log('File deleted successfully.');
-        });
-    });
 });
 
-// Watch the folder where OM Capture drops the RAW/JPEGs
+// --- THE DIGITAL DARKROOM (File Watcher) ---
+console.log(`👀 Watching ${RAW_DIR} for OM-1 uploads...`);
+
 const watcher = chokidar.watch(RAW_DIR, {
-    ignored: /(^|[\/\\])\../, 
+    ignored: /(^|[\/\\])\../,
     persistent: true,
-    awaitWriteFinish: { stabilityThreshold: 1500, pollInterval: 100 }
+    awaitWriteFinish: {
+        stabilityThreshold: 500, // Wait half a second for the RAW file to finish transferring
+        pollInterval: 100
+    }
 });
-
-console.log(`Watching for high-res OM-1 photos in ${RAW_DIR}...`);
 
 watcher.on('add', async (filePath) => {
-    const fileName = path.basename(filePath);
-    const processedFileName = `RIP_${fileName}`;
-    const processedPath = path.join(PROCESSED_DIR, processedFileName);
-    const dynamicOverlayPath = path.join(ASSETS_DIR, activeBorder);
+    if (!activeSession.isActive) return;
 
-    console.log(`New photo detected: ${fileName}. Processing with ${activeBorder}...`);
+    console.log(`📥 Received photo: ${path.basename(filePath)}`);
+    activeSession.capturedFiles.push(filePath);
 
-    if (!fs.existsSync(dynamicOverlayPath)) {
-        console.error(`ERROR: The border file ${activeBorder} is missing!`);
-        return;
+    if (activeSession.capturedFiles.length === activeSession.totalShots) {
+        console.log(`\n⚙️ All ${activeSession.totalShots} shots collected. Stitching final image...`);
+        await processFinalImage();
     }
+});
 
+// --- THE SHARP STITCHING LOGIC ---
+async function processFinalImage() {
     try {
-        await sharp(filePath)
-            .resize(1500, 1000, { fit: 'cover', position: 'top' }) 
-            .extend({ top: 150, bottom: 50, left: 150, right: 150, background: '#000000' })
-            .composite([{ input: dynamicOverlayPath, gravity: 'center' }])
-            .toFile(processedPath);
+        const { layout, capturedFiles } = activeSession;
+        const config = FRAME_MATH[layout];
+        const overlayPath = path.join(ASSETS_DIR, `${layout}.png`);
+        const finalOutputPath = path.join(PROCESSED_DIR, `Soul_${Date.now()}.jpg`);
 
-        console.log(`Successfully processed: ${processedPath}`);
+        if (!fs.existsSync(overlayPath)) {
+            console.error(`❌ Missing overlay image: ${overlayPath}`);
+            return;
+        }
 
-        // Alert React that the photo is ready for review, but DO NOT print it yet.
-        io.emit('new-photo', {
-            fileName: processedFileName,
-            url: `http://localhost:${PORT}/images/${processedFileName}` 
+        // Create the solid black background based on the specific layout's dimensions
+        const baseCanvas = sharp({
+            create: {
+                width: config.width,
+                height: config.height,
+                channels: 4,
+                background: { r: 0, g: 0, b: 0, alpha: 1 } 
+            }
         });
 
-    } catch (err) {
-        console.error('Error processing image:', err);
+        const composites = [];
+
+        // Map the real photos to the hole coordinates
+        for (let i = 0; i < capturedFiles.length; i++) {
+            const holeParams = config.holes ? config.holes[i] : config.hole;
+
+            const resizedPhoto = await sharp(capturedFiles[i])
+                .resize(holeParams.w, holeParams.h, {
+                    fit: 'cover', // Ensures the photo crops perfectly into the box
+                    position: 'center'
+                })
+                .toBuffer();
+
+            composites.push({
+                input: resizedPhoto,
+                top: holeParams.y,
+                left: holeParams.x
+            });
+        }
+
+        // Drop the transparent Canva frame on top
+        composites.push({ input: overlayPath, top: 0, left: 0 });
+
+        // Stitch and save
+        await baseCanvas
+            .composite(composites)
+            .jpeg({ quality: 90 })
+            .toFile(finalOutputPath);
+
+        console.log(`✅ SUCCESS! Final print saved to: ${finalOutputPath}`);
+
+        // Reset the session for the next guest
+        activeSession = { isActive: false, layout: '', totalShots: 0, currentShot: 0, capturedFiles: [] };
+
+    } catch (error) {
+        console.error("❌ Sharp Processing Error:", error);
     }
+}
+
+// --- BOOT UP ---
+app.listen(PORT, () => {
+    console.log(`
+    =========================================
+      💀 DIGITAL DARKROOM BACKEND ONLINE 💀
+    =========================================
+      Listening on: http://localhost:${PORT}
+    `);
 });

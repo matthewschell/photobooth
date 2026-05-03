@@ -1,74 +1,101 @@
-import React, { useState } from 'react';
+import React, { useRef } from 'react';
 
 const FrameSelection = ({ onStartBooth }) => {
-  // We track which frame the guest taps on
-  const [selectedFrame, setSelectedFrame] = useState('obituary');
+  // 1. Create a "hook" to grab onto our scrollable grid container
+  const scrollRef = useRef(null);
 
-  // Dummy data for your frame options
   const frames = [
-    { id: 'obituary', name: 'The Obituary', img: '/assets/thumb-obituary.png' },
-    { id: 'floral', name: 'Dark Florals', img: '/assets/thumb-floral.png' },
-    { id: 'tombstone', name: 'The Headstone', img: '/assets/thumb-tombstone.png' },
+    { id: 'funeral-border', name: 'May Her 30s RIP', type: 'Landscape', ext: 'png' },
+    { id: 'gothic-chalkboard', name: 'Gothic Chalkboard', type: 'Landscape', ext: 'png' },
+    { id: 'the-mourning-scrapbook', name: 'Mourning Scrapbook', type: 'Portrait', ext: 'png' },
+    { id: 'cemetery-entrance', name: 'Cemetery Gates', type: 'Portrait', ext: 'png' },
+    // Add as many more as you need here!
   ];
 
+  // (Optional) I'm doubling your frames here just so the buttons have something to scroll for testing.
+  // You can delete this variable later and just map over 'frames' when you have more actual designs.
+  const testFrames = [...frames, ...frames, ...frames];
+
+  // 2. The smooth scrolling math
+  const scroll = (direction) => {
+    if (scrollRef.current) {
+      // Scrolls down roughly the height of one row
+      const scrollAmount = direction === 'up' ? -500 : 500; 
+      scrollRef.current.scrollBy({ top: scrollAmount, behavior: 'smooth' });
+    }
+  };
+
   return (
-    // The main background: A very dark, almost-black grey, with a subtle texture feel
-    <div className="min-h-screen bg-zinc-950 text-stone-300 flex flex-col items-center justify-center p-8 font-serif selection:bg-red-900">
+    <div className="h-screen w-full bg-zinc-950 flex flex-col items-center pt-10 pb-6 px-6 overflow-hidden">
       
-      {/* Ornate Mourning Border wrapping the whole screen */}
-      <div className="absolute inset-4 border-double border-8 border-zinc-800 pointer-events-none rounded-sm"></div>
-
-      {/* Gothic Header Section */}
-      <div className="z-10 text-center mb-16 space-y-4">
-        <h2 className="text-2xl tracking-[0.3em] uppercase text-zinc-500">In Loving Memory</h2>
-        <h1 className="text-6xl md:text-8xl font-black tracking-tight text-stone-100 drop-shadow-2xl">
-          Death to Ashli's 30s
+      {/* Pinned Header */}
+      <div className="flex-shrink-0 flex flex-col items-center w-full z-10 bg-zinc-950 pb-4">
+        <h1 className="text-5xl md:text-6xl font-black uppercase tracking-[0.2em] mb-4 text-stone-100 text-center drop-shadow-lg">
+          Choose Your Vessel
         </h1>
-        <p className="text-xl italic text-zinc-400">Please select your preferred tribute below.</p>
+        <p className="text-lg md:text-xl text-stone-500 italic uppercase tracking-widest text-center">
+          Select a frame for the afterlife
+        </p>
       </div>
 
-      {/* Frame Selection Carousel/Grid */}
-      <div className="z-10 flex gap-8 mb-20 w-full max-w-6xl justify-center">
-        {frames.map((frame) => (
-          <button
-            key={frame.id}
-            onClick={() => setSelectedFrame(frame.id)}
-            className={`relative group transition-all duration-500 ease-out flex-1 aspect-[3/2] overflow-hidden rounded-lg 
-              ${selectedFrame === frame.id 
-                ? 'border-4 border-red-900 scale-105 shadow-[0_0_40px_rgba(127,29,29,0.3)]' 
-                : 'border-2 border-zinc-800 hover:border-zinc-500 opacity-60 hover:opacity-100 scale-95'
-              }`}
-          >
-            {/* The Thumbnail Image of the Border */}
-            <img 
-              src={frame.img} 
-              alt={frame.name}
-              className="w-full h-full object-cover"
-            />
-            
-            {/* Label Overlay */}
-            <div className={`absolute bottom-0 inset-x-0 bg-black/80 p-4 transition-colors duration-300
-              ${selectedFrame === frame.id ? 'text-red-400' : 'text-stone-300'}`}>
-              <span className="text-2xl font-bold uppercase tracking-widest">{frame.name}</span>
-            </div>
-          </button>
-        ))}
-      </div>
-
-      {/* The Giant "Start" Button with a candlelight pulse animation */}
-      <button
-        onClick={() => onStartBooth(selectedFrame)}
-        className="z-10 relative px-16 py-6 group overflow-hidden"
+      {/* 
+        Scrollable Grid Container 
+        Added Tailwind classes to completely hide the native scrollbar but keep swipe-to-scroll active just in case.
+      */}
+      <div 
+        ref={scrollRef}
+        className="w-full max-w-7xl overflow-y-auto mt-4 pb-32 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
       >
-        {/* Animated glowing background */}
-        <div className="absolute inset-0 bg-red-950 border border-red-900 group-hover:bg-red-900 transition-colors duration-500"></div>
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-red-800/40 to-transparent opacity-50 animate-pulse"></div>
-        
-        <span className="relative text-4xl uppercase tracking-[0.2em] font-black text-stone-200 group-hover:text-white transition-colors duration-300">
-          Press Here to Mourn
-        </span>
-      </button>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
+          {testFrames.map((frame, index) => (
+            <div 
+              // Using index in the key just for this test setup since we duplicated IDs
+              key={`${frame.id}-${index}`}
+              onClick={() => onStartBooth(frame.id)}
+              className="group cursor-pointer flex flex-col items-center bg-zinc-900 border-2 border-zinc-800 hover:border-red-900 transition-all p-4 rounded-sm shadow-xl active:scale-95"
+            >
+              <div className="relative w-full aspect-[3/2] overflow-hidden bg-black mb-4 flex items-center justify-center">
+                <img 
+                  src={`/assets/${frame.id}.${frame.ext}`} 
+                  alt={frame.name}
+                  className="w-full h-full object-contain p-2 group-hover:scale-105 transition-transform duration-500 opacity-80 group-hover:opacity-100"
+                />
+              </div>
+              
+              <h3 className="text-xl font-bold tracking-tighter uppercase text-stone-300 group-hover:text-red-600 transition-colors text-center">
+                {frame.name}
+              </h3>
+              <span className="text-xs text-stone-600 uppercase tracking-widest mt-1">
+                {frame.type}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
 
+      {/* Pinned Navigation Buttons at the Bottom */}
+      <div className="absolute bottom-8 flex gap-8 z-20">
+        <button
+          onClick={() => scroll('up')}
+          className="flex items-center gap-2 px-8 py-4 bg-zinc-900 border-2 border-zinc-700 hover:border-stone-400 text-stone-300 font-bold uppercase tracking-widest shadow-2xl transition-all active:scale-95 rounded-sm"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor" className="w-6 h-6">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 10.5 12 3m0 0 7.5 7.5M12 3v18" />
+          </svg>
+          Scroll Up
+        </button>
+
+        <button
+          onClick={() => scroll('down')}
+          className="flex items-center gap-2 px-8 py-4 bg-zinc-900 border-2 border-zinc-700 hover:border-stone-400 text-stone-300 font-bold uppercase tracking-widest shadow-2xl transition-all active:scale-95 rounded-sm"
+        >
+          Scroll Down
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor" className="w-6 h-6">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 13.5 12 21m0 0-7.5-7.5M12 21V3" />
+          </svg>
+        </button>
+      </div>
+      
     </div>
   );
 };

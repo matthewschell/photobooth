@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import FrameSelection from './components/FrameSelection';
 import BoothMirror from './components/BoothMirror';
+import ProcessingScreen from './components/ProcessingScreen'; // Import the new screen!
 
 const App = () => {
-  const [currentScreen, setCurrentScreen] = useState('selection'); // 'selection', 'mirror', or 'review'
+  // Add 'processing' to the list of possible screens
+  const [currentScreen, setCurrentScreen] = useState('selection'); 
   const [chosenFrame, setChosenFrame] = useState(null);
 
   const handleStartBooth = (frameId) => {
@@ -11,13 +13,19 @@ const App = () => {
     setCurrentScreen('mirror');
   };
 
+  // Called when the countdown finishes and the camera flashes
   const handlePhotoTaken = () => {
-    // We will eventually show the final processed photo here!
-    setCurrentScreen('selection'); // For now, loop back to the start
+    setCurrentScreen('processing');
+  };
+
+  // Called when the processing screen finishes its timer
+  const handleProcessingComplete = () => {
+    // For now, loop back to the start. Later, we can add a "Review" screen here!
+    setCurrentScreen('selection');
   };
 
   return (
-    <div className="w-full h-screen overflow-hidden bg-black font-serif">
+    <div className="w-full h-screen overflow-hidden bg-black font-serif text-stone-200">
       {currentScreen === 'selection' && (
         <FrameSelection onStartBooth={handleStartBooth} />
       )}
@@ -26,7 +34,12 @@ const App = () => {
         <BoothMirror 
           selectedFrame={chosenFrame} 
           onPhotoTaken={handlePhotoTaken} 
+          onCancel={() => setCurrentScreen('selection')} // <-- Add this line!
         />
+      )}
+
+      {currentScreen === 'processing' && (
+        <ProcessingScreen onComplete={handleProcessingComplete} />
       )}
     </div>
   );
